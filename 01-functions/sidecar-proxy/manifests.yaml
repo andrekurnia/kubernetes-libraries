@@ -1,0 +1,157 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: sidecar
+  labels:
+    app: sidecar-demo
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: proxy-config
+  namespace: sidecar
+  labels:
+    app: sidecar-demo
+data:
+  default.conf: |
+    server {
+      listen 8080;
+      server_name _;
+
+      location / {
+        proxy_pass http://127.0.0.1:8000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+      }
+    }
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: app-content
+  namespace: sidecar
+  labels:
+    app: sidecar-demo
+data:
+  index.html: |
+    <!doctype html>
+    <html lang="en">
+    <head><meta charset="utf-8"><title>Sidecar Demo</title></head>
+    <body>
+      <h1>Hello from the app container</h1>
+      <p>The nginx sidecar proxies traffic to it on 127.0.0.1:8000.</p>
+    </body>
+    </html>
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sidecar-demo
+  namespace: sidecar
+  labels:
+    app: sidecar-demo
+spec:
+  replicas: 2
+  revisionHistoryLimit: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: sidecar-demo
+  template:
+    metadata:
+      labels:
+        app: sidecar-demo
+    spec:
+      containers:
+        - name: app
+          image: busybox:1.36
+          command: ["httpd", "-f", "-p", "8000", "-h", "/www"]
+          ports:
+            - name: app-http
+              containerPort: 8000
+          volumeMounts:
+            - name: content
+              mountPath: /www
+              readOnly: true
+          readinessProbe:
+            httpGet:
+              path: /
+              port: app-http
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 25m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+        - name: proxy
+          image: nginxinc/nginx-unprivileged:1.27-alpine
+          ports:
+            - name: http
+              containerPort: 8080
+          volumeMounts:
+            - name: proxy-config
+              mountPath: /etc/nginx/conf.d
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 250m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+      volumes:
+        - name: proxy-config
+          configMap:
+            name: proxy-config
+        - name: content
+          configMap:
+            name: app-content
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sidecar-demo
+  namespace: sidecar
+  labels:
+    app: sidecar-demo
+spec:
+  type: ClusterIP
+  selector:
+    app: sidecar-demo
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

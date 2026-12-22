@@ -1,0 +1,87 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: hpa
+  labels:
+    app: hpa-behavior
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: loadwork
+  namespace: hpa
+  labels:
+    app: loadwork
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: loadwork
+  template:
+    metadata:
+      labels:
+        app: loadwork
+    spec:
+      containers:
+        - name: loadwork
+          image: busybox:1.36
+          command: ["sh", "-c"]
+          args:
+            - |
+              if [ "$BURN" = "on" ]; then
+                echo "load mode: burning CPU"
+                while :; do :; done
+              else
+                echo "idle mode: no load"
+                sleep infinity
+              fi
+          env:
+            - name: BURN
+              value: "on"
+          resources:
+            requests:
+              cpu: 100m
+              memory: 32Mi
+            limits:
+              cpu: 300m
+              memory: 64Mi
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: loadwork
+  namespace: hpa
+  labels:
+    app: loadwork
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: loadwork
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 50
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 0
+      selectPolicy: Max
+      policies:
+        - type: Percent
+          value: 100
+          periodSeconds: 15
+        - type: Pods
+          value: 2
+          periodSeconds: 15
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      selectPolicy: Max
+      policies:
+        - type: Pods
+          value: 1
+          periodSeconds: 60

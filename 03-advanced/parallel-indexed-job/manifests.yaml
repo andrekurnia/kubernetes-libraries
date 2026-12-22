@@ -1,0 +1,43 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: batch
+  labels:
+    app: parallel-job
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: process-items
+  namespace: batch
+  labels:
+    app: process-items
+spec:
+  completionMode: Indexed
+  completions: 10
+  parallelism: 3
+  backoffLimit: 2
+  ttlSecondsAfterFinished: 600
+  template:
+    metadata:
+      labels:
+        app: process-items
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: worker
+          image: busybox:1.36
+          command: ["sh", "-c"]
+          args:
+            - |
+              IDX=${JOB_COMPLETION_INDEX}
+              echo "worker started: index=${IDX} pod=$(hostname) at $(date +%T)"
+              sleep 5
+              echo "processed item ${IDX} at $(date +%T)"
+          resources:
+            requests:
+              cpu: 50m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 64Mi

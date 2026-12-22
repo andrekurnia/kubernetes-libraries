@@ -1,0 +1,45 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: transform-orders
+  namespace: etl
+  labels:
+    app: etl
+    stage: transform
+spec:
+  backoffLimit: 1
+  ttlSecondsAfterFinished: 600
+  template:
+    metadata:
+      labels:
+        app: etl
+        stage: transform
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: transform
+          image: busybox:1.36
+          command: ["sh", "-c"]
+          args:
+            - |
+              set -e
+              D=$(ls /data/raw | sort | tail -n 1)
+              echo "transforming partition $D"
+              mkdir -p /data/processed
+              tail -n +2 /data/raw/$D/orders.csv | \
+                awk -F, -v d="$D" '{sum+=$2; n++} END {printf "date=%s rows=%d total=%d avg=%.1f\n", d, n, sum, (n ? sum/n : 0)}' \
+                | tee /data/processed/summary-$D.txt
+          volumeMounts:
+            - name: data
+              mountPath: /data
+          resources:
+            requests:
+              cpu: 50m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 64Mi
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: etl-data
