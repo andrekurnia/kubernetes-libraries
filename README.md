@@ -190,8 +190,14 @@ the relevant READMEs) but does not try to replace them:
 ## Validating the manifests in this library
 
 These manifests follow Kubernetes API schemas for v1.27+, but they are
-templates and were not applied to a live cluster when written. Before trusting
-a template on a shared cluster, run a server-side dry run:
+templates and were not applied to a live cluster when written. Every push is
+checked by a GitHub Actions workflow
+([.github/workflows/validate-manifests.yaml](.github/workflows/validate-manifests.yaml)):
+all YAML files are validated with `kubeconform -strict` (custom resources
+without a public schema are skipped via `-ignore-missing-schemas`), and the
+`kustomize-overlays` dev/prod overlays are built with `kubectl kustomize` and
+validated too. Before trusting a template on a shared cluster, still run a
+server-side dry run:
 
 ```bash
 kubectl apply --dry-run=server -f manifests.yaml
@@ -201,3 +207,18 @@ For CRD-based templates, install the prerequisite first:
 `automatic-tls-cert-manager` needs cert-manager, `gitops-argocd` needs Argo CD,
 `keda-queue-autoscaling` needs KEDA, `gpu-training-job` needs GPU nodes +
 device plugin, and `llm-inference-ollama` pulls models at runtime.
+
+## Adding your own template
+
+1. Pick the section and copy an existing folder as the starting shape
+   (`manifests.yaml` + `README.md`).
+2. Keep the README skeleton: what's inside -> prerequisites -> deploy ->
+   verify -> customize -> debug -> clean up.
+3. Use a unique Namespace and small official images; keep secrets as
+   placeholders in `stringData` (`change-me-...`).
+4. Add a row to that section's README table (with its tier) and commit — the
+   validate workflow checks the YAML on push.
+
+## License
+
+MIT — see [LICENSE](LICENSE). Use, modify and share freely.

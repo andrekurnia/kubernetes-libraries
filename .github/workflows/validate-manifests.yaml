@@ -1,0 +1,30 @@
+name: Validate manifests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  manifests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-kubectl@v4
+        with:
+          version: v1.32.0
+      - name: Install kubeconform
+        run: |
+          curl -sSLo kubeconform.tar.gz https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz
+          tar -xzf kubeconform.tar.gz kubeconform
+          sudo mv kubeconform /usr/local/bin/
+      - name: Validate YAML manifests against Kubernetes schemas
+        run: |
+          kubeconform -strict -ignore-missing-schemas -summary \
+            $(find . -name '*.yaml' -not -path './.github/*' -not -path './03-advanced/kustomize-overlays/*')
+      - name: Build kustomize overlays
+        run: |
+          kubectl kustomize 03-advanced/kustomize-overlays/overlays/dev | kubeconform -strict -ignore-missing-schemas -summary
+          kubectl kustomize 03-advanced/kustomize-overlays/overlays/prod | kubeconform -strict -ignore-missing-schemas -summary
